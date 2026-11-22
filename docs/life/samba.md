@@ -1,23 +1,26 @@
-# armbian 启用 smb 共享
+# Linux 搭建 SMB 共享（Samba）
 
 ## 前言
 
 最近购入了一款支持 usb3.0 的电视盒子，刷入 armbian 后运行一些 docker 容器，接入的硬盘还有充足的容量，便想着共享出来可以给电视看电视剧等。
 
+虽然我当时的环境是 Armbian，但下面的步骤适用于任何主流 Linux 发行版，与硬件和系统无关。
+
 **准备工作**
 
-- 一台运行 Armbian 的电视盒子
-- 一块连接到电视盒子的硬盘(可参考[这里](../study/questions/linux.md#_4-挂载-usb-硬盘并设置开机自动挂载)挂在硬盘)
-- 可用于访问电视盒子的设备（例如，Windows 电脑或其他电视盒子）
+- 一台 Linux 机器（NAS、软路由、电视盒子等均可，我用的是刷了 Armbian 的电视盒子）
+- 一块连接到机器的硬盘(可参考[这里](../study/questions/linux.md#_4-挂载-usb-硬盘并设置开机自动挂载)挂载硬盘)
+- 可用于访问共享的设备（例如，Windows 电脑或其他电视盒子）
 
 ## **步骤**
 
 ### 1.安装 Samba
 
-Samba 是一个用于在 Linux 和 Windows 系统之间共享文件和打印机的软件包。使用以下命令安装 Samba：
+Samba 是一个用于在 Linux 和 Windows 系统之间共享文件和打印机的软件包。按你的发行版选择包管理器安装：
 
 ```sh
-apt install samba
+apt install samba        # Debian / Ubuntu / Armbian 等
+dnf install samba        # RHEL / CentOS / Fedora 等（旧版用 yum）
 ```
 
 ### 2.创建用户并设置 Samba 密码
@@ -59,14 +62,14 @@ mkdir /mnt/usb/smbshare
 你需要设置共享目录的权限，以便 Samba 用户可以访问它。使用以下命令设置权限：
 
 ```sh
-sudo chmod -R 770 smbshare
-sudo chown -R smb_user:smb_user smbshare
+sudo chmod -R 770 /mnt/usb/smbshare
+sudo chown -R smb_user:smb_user /mnt/usb/smbshare
 ```
 
 **解释：**
 
-- `chmod -R 770 smbshare` 命令将共享目录的权限设置为 775，这意味着所属用户和组才可读写该目录中的文件。
-- `chown -R smb_user:smb_user smbshare` 命令将共享目录的所有权更改为 `smb_user` 用户。
+- `chmod -R 770 /mnt/usb/smbshare` 命令将共享目录的权限设置为 770，这意味着所属用户和组才可读写该目录中的文件。
+- `chown -R smb_user:smb_user /mnt/usb/smbshare` 命令将共享目录的所有权更改为 `smb_user` 用户。
 
 **注意：**
 
@@ -102,7 +105,7 @@ sudo cp /etc/samba/smb.conf /etc/samba/smb.conf.backup
     map to guest = bad user
     min protocol = SMB2
     max protocol = SMB3
-[ssd]
+[smbshare]
     path = /mnt/usb/smbshare
     browseable = yes
     writable = yes
@@ -153,8 +156,8 @@ sudo cp /etc/samba/smb.conf /etc/samba/smb.conf.backup
 
 为了使配置生效，你需要重启 Samba 服务：
 
-```
-systemctl restart smbd.service
+```sh
+systemctl restart smbd.service    # Debian/Ubuntu 系（含 Armbian）；RHEL 系服务名为 smb.service
 ```
 
 ### 7.访问 Samba 共享
@@ -164,13 +167,13 @@ systemctl restart smbd.service
 **在 Windows 上**
 
 1. 打开文件资源管理器。
-2. 在地址栏中输入 `\\ip_address\smbshare`，其中 `ip_address` 是电视盒子的 IP 地址。
+2. 在地址栏中输入 `\\ip_address\smbshare`，其中 `ip_address` 是服务端（Linux 机器）的 IP 地址。
 3. 按下 Enter 键即可访问共享目录。
 
 **在 Linux 上**
 
 1. 打开文件管理器。
-2. 在地址栏中输入 `smb://ip_address/smbshare`，其中 `ip_address` 是电视盒子的 IP 地址。
+2. 在地址栏中输入 `smb://ip_address/smbshare`，其中 `ip_address` 是服务端（Linux 机器）的 IP 地址。
 3. 按下 Enter 键即可访问共享目录。
 
 **注意：**
