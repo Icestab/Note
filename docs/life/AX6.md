@@ -49,86 +49,65 @@ AX6 是 OpenWrt 社区热门机型之一，不仅有大量现成的编译固件�
 
 完成后，你可以选择刷入作者推荐的固件，或继续往下进行完全自定义固件的编译。
 
-## 二、自定义 OpenWrt 固件编译
+## 二、固件编译：现在用 OpenWRT-CI 自动编译
 
-既然想替代 AC2100 + N1 的组合，我的目标是：
+本文最初记录的是在云服务器上手动编译的流程，但那套做法早已弃用。现在我使用 GitHub Actions 自动编译，固件已稳定运行近一年。本节按现行做法重写，手动编译的历史放在下一节。
 
-- 保证主路由基本功能
-- 保留当前旁路由使用的所有代理功能
-- **尽量保持固件简洁、高性能**
+### 仓库
 
-因此我需要的插件如下：
+我的编译仓库是 [Icestab/OpenWRT-CI](https://github.com/Icestab/OpenWRT-CI)，基于 [VIKINGYFY/OpenWRT-CI](https://github.com/VIKINGYFY/OpenWRT-CI) 模版 fork 并精简，仅保留红米 AX6（IPQ807X）设备，去掉其他平台配置与定时任务，改为手动触发编译。
 
-| 功能     | 插件              |
-| -------- | ----------------- |
-| 科学上网 | luci-app-ssr-plus |
-| 代理增强 | mosdns            |
-| DDNS     | ddns-go           |
-| VPN      | wireguard-tools   |
-| 网络服务 | UPnP              |
-| 网络唤醒 | WOL               |
-| 应用管理 | istorex           |
+| 目录 | 作用 |
+| ---- | ---- |
+| `.github/workflows` | CI 配置，AX6 使用 `QCA-AX6.yml` |
+| `Config` | 编译配置片段，AX6 使用 `IPQ807X-WIFI-YES.txt` + `GENERAL.txt` |
+| `Scripts` | 自定义脚本，负责拉取插件源与主题、参数设置等 |
 
-因为**现成固件不是太臃肿，就是缺插件**，所以只能亲自编译。
+固件源码使用 [VIKINGYFY/immortalwrt](https://github.com/VIKINGYFY/immortalwrt)。
 
-幸运的是，fightroad 的 AX6 项目给出了完整的编译示例：
-👉 [https://github.com/fightroad/AX6-OpenWRT](https://github.com/fightroad/AX6-OpenWRT)
+### 编译流程
 
-我们要做的只是：
+全程网页操作，不需要自己维护编译环境：
 
-### ① 在 `diy.sh` 中加入所需插件
+1. 进入仓库 **Actions** 页面，选择 **QCA-AX6** 工作流，点击 **Run workflow**
+2. 两个可选输入：
+   - **PACKAGE**：临时调整插件包，多个用换行符隔开。比如这次想加 OpenClash，就填 `luci-app-openclash`，不用改配置文件
+   - **TEST**：勾选后只输出配置文件、不编译固件，用来核对配置
+3. 等待编译完成，固件自动发布到 **Releases**，命名格式如 `IPQ807X-WIFI-YES-VIKINGYFY-main-26.08.15-12.59.14`，名字里的时间为编译开始时间，方便对照上游源码提交时间
+4. 下载固件，照常 sysupgrade 刷入即可
 
-例如添加 SSR-Plus、mosdns、ddns-go 等 feed 源。
+### 固件默认配置
 
-### ② 进入 `make menuconfig` 清理不需要的组件
+- 主机名 `AX6`，管理地址 `10.0.0.1`
+- WiFi SSID `AX6`，初始密码 `12345678`（请尽快修改）
+- 默认主题 `aurora`
 
-把没必要的默认插件取消，比如：
+插件由两部分组成：
 
-- openvpn
-- samba
-- 过多的 luci app
-- 不需要的 IPv6 工具
-- sing-box（如果你用 SSR-Plus）
+- **Config/GENERAL.txt**：固件内置约 108 个软件包，包括 homeproxy（代理）、samba4、UPnP、网络唤醒（wolultra）、WireGuard、磁盘管理及大量 USB 网卡驱动等
+- **Scripts/Packages.sh**：编译时动态拉取 OpenClash、Passwall/Passwall2、nikki、momo、tailscale、ddns-go 以及 aurora/argon/kucat 等主题，需要哪个就通过 PACKAGE 输入按需加入
 
-### ③ 执行编译
+相比当年手动 `make menuconfig` 一个个勾插件，现在增删插件只需要在触发编译时填一下 PACKAGE，或者改 `Config/GENERAL.txt` 提交即可，方便得多。
 
-```
-make defconfig
-make -j$(nproc)
-```
+## 三、历史：早期的手动云编译（已弃用）
 
-阿里云 / 腾讯云等服务器速度很快，我的编译基本一次成功。
+以下流程只作记录保留，现在不再使用。
 
-编译成果仓库：
-👉 [https://github.com/Icestab/AX6-OpenWRT](https://github.com/Icestab/AX6-OpenWRT)
+当年的思路是：因为现成固件不是太臃肿、就是缺插件，所以亲自编译。参考 [fightroad/AX6-OpenWRT](https://github.com/fightroad/AX6-OpenWRT) 的完整编译示例：
 
-欢迎有兴趣的朋友下载体验，也欢迎 PR 或讨论。
+1. 在 `diy.sh` 中加入所需插件的 feed 源（SSR-Plus、mosdns、ddns-go 等）
+2. `make menuconfig` 清理不需要的默认组件（openvpn、samba、多余的 luci app、不需要的 IPv6 工具等）
+3. `make defconfig && make -j$(nproc)` 执行编译
 
-## 三、一些额外经验分享
+编译成果仓库：[Icestab/AX6-OpenWRT](https://github.com/Icestab/AX6-OpenWRT)
 
-### 1. 关于 WSL 或 Linux 环境编译
+期间积累的一些经验（针对手动编译）：
 
-我一开始用 WSL2 Ubuntu 编译，但遇到 PATH 空间问题、磁盘空间不足等问题，后来改用云服务器效率更高。
+- **WSL 环境**：WSL2 Ubuntu 编译容易踩 PATH、磁盘空间不足等问题，不如云服务器省心
+- **镜像源慢**：toolchain 下载常卡在慢速镜像上，海外机器可考虑修改下载脚本、移除中国镜像源
+- **加速编译**：高配机器（如 32C64G）直接 `make -j$(nproc)`，可配合 tmpfs 加速，将 build_dir、staging_dir 放进内存（内存足够时）
 
-### 2. 关于镜像源下载慢
-
-编译工具链（toolchain）常常卡在慢速镜像上，这与 download 脚本的镜像顺序有关。如果你在海外机器上编译，可以考虑修改下载脚本，移除中国镜像源以提高速度。
-
-### 3. 高性能机器的加速编译技巧
-
-如 32C64G 机器，可使用：
-
-```
-make -j$(nproc)
-```
-
-并用 tmpfs 加速：
-
-```
-export FORCE_UNSAFE_CONFIGURE=1
-```
-
-或将 build_dir、staging_dir 等放进 RAM（若内存足够）。
+后来发现了 VIKINGYFY 的 [OpenWRT-CI](https://github.com/VIKINGYFY/OpenWRT-CI) 自动编译模版，我按需求修改为 [红米 AX6 个人 fork 版本](https://github.com/Icestab/OpenWRT-CI)，从此不再需要维护编译环境，编译记录也全部留在 Actions 和 Releases 里，可追溯。
 
 ## 四、总结：AX6 是 AC2100+N1 升级的完美选择
 
@@ -138,9 +117,6 @@ export FORCE_UNSAFE_CONFIGURE=1
 - 自定义固件让功能完全可控
 - 运行稳定，功耗更低
 - 社区资源丰富，可长期维护
+- GitHub Actions 自动编译省去了环境维护成本，固件构建可复现、版本可追溯
 
 如果你也在寻找一款百元级的高性能 OpenWrt 路由器，AX6 绝对值得考虑。
-
-## 后记
-
-在继续研究自动化编译的时候发现 VIKINGYFY 作者有自己的自动化编译模版[OpenWRT-CI](https://github.com/VIKINGYFY/OpenWRT-CI),我根据我的需求自己修改了一下[红米 AX6 个人 fork 版本](https://github.com/Icestab/OpenWRT-CI),专用于 AX6 固件编译。
