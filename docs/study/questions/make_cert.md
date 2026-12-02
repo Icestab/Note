@@ -14,12 +14,23 @@ openssl genrsa -des3 -out myCA.key 2048
 为了更好的安全性，建议使用 4096 位，`des3`加密换成`aes256`；在更现代的加密中使用`ECDSA`和 ~~`ED25519`~~ 也是不错的选择，命令如下：
 
 ```shell
-# 实测目前浏览器不支持 ed25519 证书，所以不建议使用
+# ed25519 证书：浏览器至今不支持（见下方说明），仅适合 curl 等非浏览器客户端
 openssl genpkey -aes256 -algorithm ed25519 -out myCA.key
-# 实测目前浏览器支持 ecdsa 证书，所以建议使用
+# ecdsa 证书：浏览器支持，推荐使用
 openssl genpkey -aes256 -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out myCA.key
 ```
 
+:::
+
+::: warning 「浏览器已支持 Ed25519」是个误会（2026-12 核实）
+网上流传的「Chrome 137 / Firefox 129 / Safari 17 已支持 Ed25519」，指的是 **Web Crypto API**（网页里的 JS 加解密/签名），和 **TLS 证书**是两回事，非常容易混淆。
+
+TLS 证书层面，主流浏览器**至今仍然不支持** Ed25519，本文当年的结论今天依然成立。已逐一核对浏览器 TLS 栈源码：
+
+- Chrome / Edge（BoringSSL）：接受的证书签名算法列表（`kVerifySignatureAlgorithms`）里没有 ed25519
+- Firefox（NSS）：`ssl_sig_ed25519` 在支持判断里直接返回 `PR_FALSE`
+
+所以给浏览器用的自签证书请选 **ECDSA（P-256）** 或 RSA；Ed25519 证书可以用在 curl、gRPC、数据库等不走浏览器的场景。
 :::
 
 生成如下
@@ -181,6 +192,7 @@ An optional company name []:
 authorityKeyIdentifier=keyid,issuer
 basicConstraints=CA:FALSE
 keyUsage = digitalSignature, nonRepudiation, keyEncipherment, dataEncipherment
+extendedKeyUsage = serverAuth
 subjectAltName = @alt_names
 
 [alt_names]
@@ -203,8 +215,8 @@ total 12
 ## 使用 CA 签署 ssl 证书
 
 ```shell
-# ssl证书有效期10年
-openssl x509 -req -in localhost.csr -out localhost.crt -days 3650 \
+# ssl证书有效期：苹果设备要求 ≤825 天，纯内部/后端用途可放宽到 3650
+openssl x509 -req -in localhost.csr -out localhost.crt -days 825 \
   -CAcreateserial -CA ../ca/myCA.crt -CAkey ../ca/myCA.key \
   -CAserial serial -extfile cert.ext
 ```
@@ -217,6 +229,10 @@ subject=C = CN, ST = Guang Dong, L = ShenZhen, O = liuguang Inc, CN = liuguang c
 Getting CA Private Key
 Enter pass phrase for ../ca/myCA.key:
 ```
+
+::: tip 有效期怎么选（苹果设备的 825 天限制）
+iOS 13 / macOS 10.15 起，Apple 要求 TLS **服务器证书**有效期 ≤ 825 天，且对用户手动信任的私有 CA **不豁免**——想在 iPhone、iPad、Safari 上用就必须遵守。只给 Windows / Android 或纯后端服务（curl、数据库等）用的话，改回 `-days 3650` 也没问题。CA 根证书不受此限制，照旧 20 年即可。
+:::
 
 ## 其它
 
@@ -315,7 +331,7 @@ subjectAltName=@SubjectAlternativeName
 
 [ SubjectAlternativeName ]
 IP.1=127.0.0.1
-IP.2=ip
+IP.2=192.168.1.100
 ```
 
 :::tip 提示
@@ -323,4 +339,4 @@ IP.2=ip
 这么做是因为安卓无法导入，所以需要将自签名的证书转换为 CA 证书。
 :::
 
-把 ip 换成对应的内网 ip 即可，`sh sh.sh`即可生成证书
+把 IP.2 换成你实际的内网 IP（必须是真实 IP 地址，填 `ip` 这种占位文字会直接报错 `bad ip address`），`sh sh.sh` 即可生成证书
